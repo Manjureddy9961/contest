@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Admin | Elvyrae</title>
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="wrap">
+  <header>
+    <img src="logo.svg" alt="" style="width:64px;height:64px">
+    <h1>Admin Dashboard</h1>
+  </header>
+
+  <!-- LOGIN -->
+  <section id="login" class="card" style="max-width:420px;margin:0 auto">
+    <label for="em">Admin email</label>
+    <input type="email" id="em" autocomplete="username">
+    <label for="pw">Password</label>
+    <input type="password" id="pw" autocomplete="current-password">
+    <button id="lbtn">Sign in</button>
+    <button class="ghost" onclick="location.href='index.html'">Back to site</button>
+    <div class="msg" id="lmsg"></div>
+  </section>
+
+  <!-- DASHBOARD -->
+  <section id="dash" class="hide">
+    <div class="bar">
+      <input type="text" id="q" placeholder="Search name, email or phone">
+      <span id="count" style="color:var(--mute);font-size:14px"></span>
+      <button class="ghost" id="sort">Sort: Rank</button>
+      <button class="ghost" id="refresh">Refresh</button>
+      <button class="ghost" id="out">Sign out</button>
+    </div>
+    <div class="msg" id="dmsg"></div>
+    <div class="grid" id="grid"></div>
+  </section>
+</main>
+<div id="lightbox"><img alt=""></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="config.js"></script>
+<script>
+const sb = supabase.createClient(window.CONFIG.SUPABASE_URL, window.CONFIG.SUPABASE_ANON_KEY);
+const $ = id => document.getElementById(id);
+const setMsg = (el, t, err) => { el.textContent = t; el.className = "msg" + (err ? " err" : ""); };
+let rows = [], urls = {}, sortByRank = true;
+
+async function show() {
+  const { data } = await sb.auth.getSession();
+  const on = !!data.session;
+  $("login").classList.toggle("hide", on); $("dash").classList.toggle("hide", !on);
+  $("wrap").classList.toggle("wide", on);
+  if (on) load();
+}
+
+$("lbtn").addEventListener("click", async () => {
+  setMsg($("lmsg"), "Signing in...");
+  const { error } = await sb.auth.signInWithPassword({ email: $("em").value.trim(), password: $("pw").value });
+  if (error) return setMsg($("lmsg"), "Wrong email or password.", 1);
+  setMsg($("lmsg"), ""); show();
+});
+$("pw").addEventListener("keydown", e => { if (e.key === "Enter") $("lbtn").click(); });
+$("out").addEventListener("click", async () => { await sb.auth.signOut(); show(); });
+$("refresh").addEventListener("click", load);
+$("q").addEventListener("input", render);
+$("sort").addEventListener("click", () => { sortByRank = !sortByRank; $("sort").textContent = "Sort: " + (sortByRank ? "Rank" : "Newest"); render(); });
+
+async function load() {
+  setMsg($("dmsg"), "Loading entries...");
+  const { data, error } = await sb.from("entries").select("*");
+  if (error) return setMsg($("dmsg"), "Could not load entries. Is this account allowed as admin?", 1);
+  rows = data;
+  const paths = rows.map(r => r.photo_path);
+  urls = {};
+  if (paths.length) {
+    const s = await sb.storage.from("photos").createSignedUrls(paths, 3600);
+    (s.data || []).forEach(x => { if (x.signedUrl) urls[x.path] = x.signedUrl; });
+  }
+  setMsg($("dmsg"), ""); render();
+}
+
+function render() {
+  const q = $("q").value.trim().toLowerCase();
+  let list = rows.filter(r => !q || [r.name, r.email, r.phone].some(v => (v || "").toLowerCase().includes(q)));
+  list.sort(sortByRank
+    ? (a, b) => (a.rank ?? 1e12) - (b.rank ?? 1e12) || new Date(a.created_at) - new Date(b.created_at)
+    : (a, b) => new Date(b.created_at) - new Date(a.created_at));
+  $("count").textContent = list.length + " of " + rows.length + " entries";
+  const g = $("grid"); g.innerHTML = "";
+  list.forEach(r => g.append(card(r)));
+}
+
+function el(tag, props = {}, ...kids) { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; }
+
+function card(r) {
+  const c = el("div", { className: "ec" });
+  if (r.rank === 1) c.append(el("div", { className: "win", textContent: "👑 RANK 1" }));
+  const img = el("img", { src: urls[r.photo_path] || "", alt: r.name, loading: "lazy" });
+  img.onclick = () => { $("lightbox").querySelector("img").src = img.src; $("lightbox").style.display = "flex"; };
+  const info = el("div", { className: "in" },
+    el("b", { textContent: r.name }), el("br"),
+    r.email, el("br"), r.phone, el("br"),
+    new Date(r.created_at).toLocaleString());
+  const inp = el("input", { type: "number", min: 1, step: 1, placeholder: "Rank", value: r.rank ?? "" });
+  const save = el("button", { textContent: "Save" });
+  save.onclick = async () => {
+    const v = inp.value.trim();
+    const rank = v === "" ? null : Number(v);
+    if (rank !== null && (!Number.isInteger(rank) || rank < 1)) return alert("Rank must be a whole number from 1 upwards.");
+    if (rank !== null) {
+      const dup = rows.find(x => x.id !== r.id && x.rank === rank);
+      if (dup && !confirm("Rank " + rank + " is already given to " + dup.name + ". Give the same rank anyway?")) return;
+    }
+    save.disabled = true;
+    const { error } = await sb.from("entries").update({ rank }).eq("id", r.id);
+    save.disabled = false;
+    if (error) return alert("Could not save rank.");
+    r.rank = rank; render();
+  };
+  const del = el("button", { className: "danger del", textContent: "Delete entry" });
+  del.onclick = async () => {
+    if (!confirm("Delete " + r.name + "'s entry and photo permanently?")) return;
+    await sb.storage.from("photos").remove([r.photo_path]);
+    const { error } = await sb.from("entries").delete().eq("id", r.id);
+    if (error) return alert("Could not delete.");
+    rows = rows.filter(x => x.id !== r.id); render();
+  };
+  info.append(el("div", { className: "rk" }, inp, save), del);
+  c.append(img, info);
+  return c;
+}
+
+$("lightbox").addEventListener("click", () => $("lightbox").style.display = "none");
+show();
+</script>
+</body>
+</html>

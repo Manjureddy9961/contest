@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Elvyrae Beauty Contest</title>
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <header>
+    <img id="logo" src="logo.svg" alt="Elvyrae logo" draggable="false">
+    <h1>Elvyrae Beauty Contest</h1>
+    <p class="sub">Show your best. Be crowned.</p>
+  </header>
+
+  <div class="ticker" role="note" aria-label="Top three prize announcement">
+    <p class="sr-only">The top three winners will receive the contest rewards. Keep climbing the leaderboard.</p>
+    <div class="ticker-track" aria-hidden="true">
+      <span>✨ TOP 3 WINNERS WILL RECEIVE THE CONTEST REWARDS · KEEP CLIMBING! ✨</span>
+      <span>✨ TOP 3 WINNERS WILL RECEIVE THE CONTEST REWARDS · KEEP CLIMBING! ✨</span>
+    </div>
+  </div>
+
+  <div class="tabs">
+    <button class="on" data-t="enter">Enter</button>
+    <button data-t="rank">My Rank</button>
+    <button data-t="board">Leaderboard</button>
+  </div>
+
+  <!-- ENTER -->
+  <section id="enter" class="card">
+    <div class="safe">🔒 <strong>Don't worry about your photos, they are safe with us.</strong> Your photo, phone number and email are never shown publicly. Only the organizers can see them. The public leaderboard shows just your name and rank.</div>
+    <form id="f" novalidate>
+      <label for="name">Full name</label>
+      <input type="text" id="name" maxlength="80" autocomplete="name" placeholder="Your name">
+      <label for="email">Email</label>
+      <input type="email" id="email" autocomplete="email" placeholder="you@example.com">
+      <label for="phone">Phone number</label>
+      <input type="tel" id="phone" inputmode="numeric" maxlength="10" autocomplete="tel" placeholder="10-digit mobile number">
+      <label>Your photo</label>
+      <div class="photo">
+        <span id="phText">Tap to upload a clear photo (JPG/PNG/WEBP)</span>
+        <img id="preview" alt="Preview">
+        <input type="file" id="photo" accept="image/jpeg,image/png,image/webp">
+      </div>
+      <label class="check"><input type="checkbox" id="age"> I confirm that I am 18 years or older.</label>
+      <label class="check"><input type="checkbox" id="consent"> I agree that my photo may be reviewed by the organizers, and that my name and rank may be shown on the public leaderboard.</label>
+      <button type="submit" id="btn">Submit</button>
+      <div class="msg" id="msg"></div>
+    </form>
+  </section>
+
+  <section id="done" class="card hide" style="text-align:center">
+    <h2>🎉 You're in!</h2>
+    <p>Your entry has been received. Use your email address and phone number in the "My Rank" tab to check your rank.</p>
+  </section>
+
+  <!-- MY RANK -->
+  <section id="rank" class="card hide">
+    <label for="re">Email</label>
+    <input type="email" id="re" autocomplete="email" placeholder="you@example.com">
+    <label for="rp">Phone number</label>
+    <input type="tel" id="rp" inputmode="numeric" maxlength="10" placeholder="10-digit mobile number">
+    <button id="rbtn">Check my rank</button>
+    <div class="msg" id="rmsg"></div>
+    <div id="rres" class="hide" style="text-align:center">
+      <p id="rname" style="font-weight:700;font-size:18px;margin:12px 0 0"></p>
+      <div class="rankbig" id="rnum"></div>
+    </div>
+  </section>
+
+  <!-- LEADERBOARD -->
+  <section id="board" class="card hide">
+    <h2 style="margin-top:0;color:var(--rose-d)">🏆 Top 50</h2>
+    <ul class="lb" id="lb"></ul>
+    <div class="msg" id="lmsg"></div>
+  </section>
+</main>
+
+<footer>
+  © <span id="yr"></span> <strong id="brand"></strong>. All rights reserved.<br>
+  All photos and content on this site are protected. Copying or reusing them without permission is prohibited.
+</footer>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="config.js"></script>
+<script>
+const { BRAND, SUPABASE_URL, SUPABASE_ANON_KEY } = window.CONFIG;
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+const $ = id => document.getElementById(id);
+const setMsg = (el, t, err) => { el.textContent = t; el.className = "msg" + (err ? " err" : ""); };
+let hasSubmittedEntry = false;
+$("yr").textContent = new Date().getFullYear();
+$("brand").textContent = BRAND;
+
+/* ---- Secret admin: press and hold logo for 3 seconds ---- */
+(() => {
+  const logo = $("logo"); let timer = null;
+  const start = e => { e.preventDefault(); logo.classList.add("hold"); timer = setTimeout(() => { location.href = "admin.html"; }, 3000); };
+  const stop = () => { clearTimeout(timer); logo.classList.remove("hold"); };
+  logo.addEventListener("pointerdown", start);
+  ["pointerup", "pointerleave", "pointercancel"].forEach(ev => logo.addEventListener(ev, stop));
+  logo.addEventListener("contextmenu", e => e.preventDefault());
+})();
+
+/* ---- Tabs ---- */
+document.querySelectorAll(".tabs button").forEach(b => b.addEventListener("click", () => {
+  document.querySelectorAll(".tabs button").forEach(x => x.classList.toggle("on", x === b));
+  ["enter", "rank", "board"].forEach(id => $(id).classList.toggle("hide", id !== b.dataset.t));
+  if (b.dataset.t === "enter" && hasSubmittedEntry) { $("enter").classList.add("hide"); $("done").classList.remove("hide"); }
+  else $("done").classList.add("hide");
+  if (b.dataset.t === "board") loadBoard();
+}));
+
+/* ---- Enter ---- */
+document.querySelectorAll("#phone,#rp").forEach(i => i.addEventListener("input", e => e.target.value = e.target.value.replace(/\D/g, "")));
+$("photo").addEventListener("change", e => {
+  const f = e.target.files[0]; if (!f) return;
+  $("preview").src = URL.createObjectURL(f); $("preview").style.display = "block"; $("phText").style.display = "none";
+});
+$("f").addEventListener("submit", async e => {
+  e.preventDefault(); const m = $("msg"); setMsg(m, "");
+  const name = $("name").value.trim(), email = $("email").value.trim().toLowerCase(), phone = $("phone").value.trim(), file = $("photo").files[0];
+  if (name.length < 2) return setMsg(m, "Please enter your name.", 1);
+  if (!/^\S+@\S+\.\S+$/.test(email)) return setMsg(m, "Please enter a valid email.", 1);
+  if (!/^[6-9]\d{9}$/.test(phone)) return setMsg(m, "Enter a valid 10-digit mobile number.", 1);
+  if (!file) return setMsg(m, "Please upload your photo.", 1);
+  if (!/^image\/(jpeg|png|webp)$/.test(file.type)) return setMsg(m, "Photo must be JPG, PNG or WEBP.", 1);
+  if (!$("age").checked || !$("consent").checked) return setMsg(m, "Please tick both confirmations.", 1);
+  $("btn").disabled = true; setMsg(m, "Uploading, please wait...");
+  const ext = file.type.split("/")[1].replace("jpeg", "jpg");
+  const path = crypto.randomUUID() + "." + ext;
+  const up = await sb.storage.from("photos").upload(path, file, { contentType: file.type });
+  if (up.error) { $("btn").disabled = false; return setMsg(m, "Photo upload failed. Please try again.", 1); }
+  const ins = await sb.from("entries").insert({ name, email, phone, photo_path: path });
+  if (ins.error) {
+    await sb.storage.from("photos").remove([path]); $("btn").disabled = false;
+    return setMsg(m, ins.error.code === "23505" ? "This phone number or email has already entered." : "Something went wrong. Please try again.", 1);
+  }
+  hasSubmittedEntry = true; $("enter").classList.add("hide"); $("done").classList.remove("hide");
+});
+
+/* ---- My Rank ---- */
+$("rbtn").addEventListener("click", async () => {
+  const m = $("rmsg"); setMsg(m, ""); $("rres").classList.add("hide");
+  const email = $("re").value.trim().toLowerCase(), phone = $("rp").value.trim();
+  if (!/^\S+@\S+\.\S+$/.test(email) || !/^[6-9]\d{9}$/.test(phone)) return setMsg(m, "Enter the email address and phone number used for your entry.", 1);
+  const { data, error } = await sb.rpc("my_rank", { p_phone: phone, p_email: email });
+  if (error) return setMsg(m, "Something went wrong. Try again.", 1);
+  if (!data || !data.length) return setMsg(m, "No entry found. Check your email address and phone number.", 1);
+  $("rname").textContent = data[0].name;
+  $("rnum").textContent = data[0].rank ? "Rank #" + data[0].rank : "Rank not announced yet";
+  if (!data[0].rank) $("rnum").style.fontSize = "22px"; else $("rnum").style.fontSize = "";
+  $("rres").classList.remove("hide");
+});
+
+/* ---- Leaderboard ---- */
+async function loadBoard() {
+  const ul = $("lb"), m = $("lmsg"); ul.innerHTML = ""; setMsg(m, "Loading...");
+  const { data, error } = await sb.rpc("leaderboard");
+  if (error) return setMsg(m, "Could not load the leaderboard.", 1);
+  if (!data.length) return setMsg(m, "Ranks will appear here once announced.");
+  setMsg(m, "");
+  data.forEach(r => {
+    const li = document.createElement("li"), n = document.createElement("div"), nm = document.createElement("div");
+    n.className = "n"; n.textContent = r.rank === 1 ? "👑" : r.rank; nm.className = "nm"; nm.textContent = r.name;
+    li.append(n, nm); ul.append(li);
+  });
+}
+</script>
+</body>
+</html>
